@@ -1,7 +1,18 @@
 # grafici-snapshot
 
-Dati di mercato pubblici di 11 criptovalute, pubblicati in automatico due volte al giorno (06:30 e 18:30, Europe/Rome).
-Il file da leggere è **`latest.json`**. Se supera 5 MB diventa `latest.json.gz` (gzip) e `latest.json` viene tolto.
+Dati di mercato pubblici di 15 criptovalute, pubblicati in automatico.
+Il file da leggere è **`latest.json`**, presente su due rami con lo stesso schema:
+
+| Ramo | Quando | Storia |
+|---|---|---|
+| `main` | 06:30, 13:05, 17:05 e 21:05 (Europe/Rome), più le pubblicazioni manuali | Un commit per pubblicazione |
+| `live` | Ogni ora al minuto 5, più le pubblicazioni manuali | Un solo commit, sostituito ogni volta: non fare `git pull`, clona di nuovo |
+
+```
+git clone -b live --depth 1 https://github.com/<utente>/grafici-snapshot
+```
+
+ Se supera 5 MB diventa `latest.json.gz` (gzip) e `latest.json` viene tolto.
 
 Contiene solo dati di mercato e codici degli avvisi. Nessuna chiave, nessuna posizione aperta. Non è consulenza finanziaria.
 
@@ -14,17 +25,21 @@ col = d["colonne"]["candele"]
 ultima = dict(zip(col, d["coin"]["TAO"]["candele"]["4h"][-1]))
 ```
 
-Controlla sempre `generato_il`: se è più vecchio di 13 ore, la pubblicazione è ferma.
+Per i dati più freschi sostituisci `main` con `live`.
+Controlla sempre `generato_il`: su `live` non deve superare i 65 minuti, su `main` le 10 ore.
 
 ## Campi principali
 
 | Campo | Significato |
 |---|---|
 | `generato_il` | Data e ora di generazione, ISO 8601, Europe/Rome |
-| `versione_schema` | `1` |
+| `versione_schema`, `versione_minore` | `1` e `1`. La minore cresce quando si aggiungono campi, senza cambiare quelli esistenti |
+| `errore` | `null`, oppure cosa manca nei campi generali |
+| `coin_principali` | Le 11 coin seguite da sempre |
 | `colonne` | Ordine delle colonne nelle righe delle serie |
-| `avvisi_attivi`, `avvisi_scattati`, `avvisi_scaduti` | Vedi "Avvisi" |
-| `coin` | Un oggetto per ogni coin: BTC, ETH, HYPE, TAO, ZEC, UNI, SOL, LTC, ENA, INJ, NEAR |
+| `avvisi_attivi`, `avvisi_scattati`, `avvisi_scaduti`, `avvisi_scattati_48h`, `avvisi_prezzo` | Vedi "Avvisi" |
+| `mercato` | Dominance e capitalizzazione. Vedi "Mercato" |
+| `coin` | Un oggetto per ogni coin: BTC, ETH, HYPE, TAO, ZEC, UNI, SOL, LTC, ENA, INJ, NEAR, BNB, AVAX, AAVE, ALGO |
 
 ## Campi di ogni coin
 
@@ -35,9 +50,12 @@ Coppia: futures perpetui USDT. Un valore `null` vuol dire dato non disponibile, 
 | `errore` | `null` se è tutto a posto, altrimenti quali dati mancano |
 | `prezzo` | Ultimo prezzo Bitget al momento della generazione, in USDT |
 | `livelli` | Apertura di giorno, settimana (lunedì) e mese in corso; massimo e minimo del giorno e della settimana precedenti. Confini in UTC, prezzi Bitget |
-| `candele` | Serie `1W` (200), `1D` (400), `12h` (200), `4h` (300), `1h` (300). Meno righe se la coin è quotata da poco |
+| `candele` | Serie `1W` (200), `1D` (400), `12h` (200), `4h` (300), `1h` (300), `15m` (200). Meno righe se la coin è quotata da poco |
 | `open_interest` | Serie `1D`, `12h`, `4h`, `1h` |
+| `candele_in_corso` | La candela ancora aperta di `1h`, `4h`, `12h`, `1D`, stesse colonne di `candele`. `close` è l'ultimo prezzo, i volumi sono parziali |
 | `funding` | `attuale_pct`, `prossimo_pagamento` (UTC), `serie_7g` |
+| `long_short` | `attuale`, `24h_fa`, `serie_7g` a passo orario |
+| `cruscotto` | Gli stessi risultati della pagina Cruscotto dell'app. Vedi sotto |
 
 ### Candele
 
@@ -61,11 +79,55 @@ Solo Binance Futures. `time` è l'apertura della candela, il valore è quello **
 Solo Binance. Valori in **percento** per periodo di pagamento: `0.01` vuol dire 0,01%.
 Positivo: i long pagano gli short.
 
+### Long/short
+
+Rapporto tra numero di account long e short su Binance Futures (`globalLongShortAccountRatio`). `2` vuol dire due account long per ogni short.
+
+### Cruscotto
+
+Calcolato sulle candele **Binance** futures (Bitget solo se la coin non esiste su Binance), quindi i prezzi possono differire di poco da `candele`.
+
+| Campo | Significato |
+|---|---|
+| `calcolato_il`, `fonte`, `prezzo` | Ora del calcolo (Europe/Rome), exchange, prezzo usato |
+| `verdetto` | `long` con almeno 3 segnali long in più, `short` con almeno 3 short in più, altrimenti `neutro`. `null` con meno di 4 indicatori |
+| `segnali_long`, `segnali_short`, `segnali_disponibili` | Conteggi sugli 8 indicatori |
+| `indicatori` | Per ognuno: `stato` (`long`, `short`, `neutro`, `null`), `testo`, `valori` |
+| `livelli` | `mm200`, `mm50`, `ema21` (daily), `massimo_7g`, `minimo_7g`, `vah_30g`, `poc_30g`, `val_30g` |
+
+| Indicatore | `valori` |
+|---|---|
+| `trend_mm200` | `mm200`, `distanza_pct` |
+| `medie_breve` | `ema21`, `mm50` |
+| `struttura_4h` | `massimi` e `minimi` (ultimi due confermati, con `time` UTC), `rottura` (`rialzo`, `ribasso`, `null`), `rottura_confermata`, `livello_rotto`, `chiusure_oltre` |
+| `profilo_30g` | `val`, `poc`, `vah` |
+| `cvd_7g` | `prezzo_var_pct`, `delta_netto` e `delta_ultima_4h` (moneta base), `delta_pct_volume` |
+| `open_interest_24h` | `oi` (moneta base), `oi_var_pct`, `prezzo_var_pct` |
+| `funding` | `tasso_pct`, `intervallo_ore`, `equivalente_8h_pct` (usato per lo stato) |
+| `long_short` | `attuale`, `24h_fa` |
+
+**Struttura 4h.** Un massimo o minimo è confermato quando le 3 candele prima e le 3 dopo non lo superano. Si usano solo candele chiuse. `H` e `L` sono gli ultimi confermati, `c0` l'ultima chiusura, `c1` la precedente.
+
+| Ordine | Condizione | Stato | Testo |
+|---|---|---|---|
+| 1 | `c0 > H` e `c1 > H` | `long` | Struttura rotta al rialzo |
+| 2 | `c0 > H` e `c1 <= H` | `neutro` | Rottura al rialzo da confermare |
+| 3 | `c0 < L` e `c1 < L` | `short` | Struttura rotta al ribasso |
+| 4 | `c0 < L` e `c1 >= L` | `neutro` | Rottura al ribasso da confermare |
+| 5 | nessuna | secondo gli ultimi due massimi e minimi | crescenti = `long`, decrescenti = `short`, misti = `neutro` |
+
+## Mercato
+
+`BTC.D`, `ETH.D`, `USDT.D` (percento), `TOTAL`, `TOTAL2`, `TOTAL3` (dollari), con `valore`, `var_24h_pct`, `var_7g_pct` (variazione relativa), `aggiornato_il`, `fonte`.
+Al momento i valori sono `null`: la fonte è CoinGecko, che per ridistribuire i dati chiede una licenza apposita.
+
 ## Avvisi
 
 - `avvisi_attivi`: in attesa. `problema`, se presente, segnala una candela non controllata per dati mancanti.
-- `avvisi_scattati`: scattati dopo la pubblicazione precedente, con `scattato_il`, `prezzo`, `candela_utc`, `delta_binance`, `oi`, `oi_variazione_pct`, `funding_pct`.
-- `avvisi_scaduti`: scaduti senza scattare dopo la pubblicazione precedente.
+- `avvisi_scattati`: scattati dopo la pubblicazione precedente **di `main`**, con `scattato_il`, `prezzo`, `candela_utc`, `delta_binance`, `oi`, `oi_variazione_pct`, `funding_pct`.
+- `avvisi_scaduti`: scaduti senza scattare dopo la pubblicazione precedente di `main`.
+- `avvisi_scattati_48h`: tutti quelli scattati nelle ultime 48 ore, stessi campi.
+- `avvisi_prezzo`: livelli manuali in attesa: `coin`, `prezzo`, `creato_il` (`null` se creati prima che la data venisse registrata).
 
 ### Sintassi
 
