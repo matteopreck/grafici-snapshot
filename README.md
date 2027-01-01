@@ -33,7 +33,7 @@ Controlla sempre `generato_il`: su `live` non deve superare i 65 minuti, su `mai
 | Campo | Significato |
 |---|---|
 | `generato_il` | Data e ora di generazione, ISO 8601, Europe/Rome |
-| `versione_schema`, `versione_minore` | `1` e `1`. La minore cresce quando si aggiungono campi, senza cambiare quelli esistenti |
+| `versione_schema`, `versione_minore` | `1` e `2`. La minore cresce quando si aggiungono campi, senza cambiare quelli esistenti |
 | `errore` | `null`, oppure cosa manca nei campi generali |
 | `coin_principali` | Le 11 coin seguite da sempre |
 | `colonne` | Ordine delle colonne nelle righe delle serie |
@@ -55,6 +55,7 @@ Coppia: futures perpetui USDT. Un valore `null` vuol dire dato non disponibile, 
 | `candele_in_corso` | La candela ancora aperta di `1h`, `4h`, `12h`, `1D`, stesse colonne di `candele`. `close` è l'ultimo prezzo, i volumi sono parziali |
 | `funding` | `attuale_pct`, `prossimo_pagamento` (UTC), `serie_7g` |
 | `long_short` | `attuale`, `24h_fa`, `serie_7g` a passo orario |
+| `medie_fisse` | Medie calcolate sempre sul loro timeframe: `MM200_1G`, `MM50_1G` (semplici, giornaliere), `EMA21_1S` (esponenziale, settimanale), `MM50_1S` (semplice, settimanale). Per ognuna: `valore` (con il prezzo attuale come chiusura della candela in corso), `ultima_chiusura` (solo candele chiuse), `distanza_pct` (prezzo rispetto a `valore`). Candele Bitget: `mm200`, `mm50` del `cruscotto` usano Binance e possono differire di poco |
 | `cruscotto` | Gli stessi risultati della pagina Cruscotto dell'app. Vedi sotto |
 
 ### Candele
@@ -138,6 +139,16 @@ COIN | timeframe | condizione & condizione | scade AAAA-MM-GG | nota
 TAO | 4h | chiusura_sotto 180 & delta<0 | scade 2027-01-02 | P1 short retest POC
 ```
 
+Campi facoltativi, tra la condizione e la scadenza:
+
+```
+COIN | timeframe | condizione | LONG/SHORT | entrata PREZZO limite/mercato | stop PREZZO | tp PREZZO1 PREZZO2 | annulla condizione | valido_se condizione | scade AAAA-MM-GG | nota
+```
+
+- `entrata`, `stop` e `tp` (uno o due obiettivi) vanno insieme e richiedono `LONG` o `SHORT`. `annulla` richiede questi campi, `valido_se` si può usare anche da solo.
+- `valido_se` è controllata sulla stessa candela del trigger. `annulla` è controllata dalla candela successiva.
+- **Questi campi non vengono pubblicati**: in questo file un avviso con trade compare solo con condizione, scadenza e nota.
+
 Timeframe: `1h`, `4h`, `12h`, `1D`. Le condizioni unite da `&` devono essere vere insieme, sulla stessa candela.
 Numeri senza punto delle migliaia: `85000`, `0.1225`.
 
@@ -150,6 +161,9 @@ Numeri senza punto delle migliaia: `85000`, `0.1225`.
 | `delta>0` / `delta<0` | Segno del delta Binance della candela |
 | `oi>+N%` / `oi<-N%` | Variazione dell'Open Interest Binance tra apertura e chiusura della candela |
 | `funding>N` / `funding<N` | Tasso Binance attuale, in percento: `funding>0.01` vuol dire più di 0,01% |
+
+Al posto di `X` si può scrivere una media fissa: `MM200_1G`, `MM50_1G`, `EMA21_1S`, `MM50_1S`. Esempi: `tocco MM50_1G`, `chiusura_sopra MM200_1G & delta>0`.
+Vale il valore della media in quel momento, con il prezzo della candela controllata come ultima chiusura.
 
 I prezzi delle condizioni sono quelli dei futures Bitget. Ogni avviso scatta una volta sola.
 È valido fino alle 23:59 (Europe/Rome) del giorno di scadenza.
